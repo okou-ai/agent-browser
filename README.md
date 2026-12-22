@@ -192,6 +192,7 @@ For sites without WebMCP tools, load the generation and validation workflow with
 
 ```bash
 agent-browser get text <sel>          # Get text content
+agent-browser get ref @e1 --json      # Get the exact snapshot node and document IDs
 agent-browser get html <sel>          # Get innerHTML
 agent-browser get value <sel>         # Get input value
 agent-browser get attr <sel> <attr>   # Get attribute
@@ -202,6 +203,8 @@ agent-browser get count <sel>         # Count matching elements
 agent-browser get box <sel>           # Get bounding box
 agent-browser get styles <sel>        # Get computed styles
 ```
+
+`get ref` checks the original node in the current Chromium session without focusing it. The result contains `pageTargetId`, `pageLoaderId` and `backendNodeId`. For a direct iframe it also contains `childFrame` with `frameId` and `loaderId`. If the document changed or the node was replaced, take a new snapshot and verify the new target before acting.
 
 ### Read Agent-Friendly Text
 

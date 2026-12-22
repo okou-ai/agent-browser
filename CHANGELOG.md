@@ -1,8 +1,24 @@
 # agent-browser
 
-## 0.39.4-vm0.1
+## 0.39.4-vm0.2
 
 <!-- release:start -->
+
+### New Features
+
+- Added **`get ref @eN`** to check the exact snapshot node and document in Chromium without focusing the element. The MCP tool is `agent_browser_get_ref`.
+
+### Bug Fixes
+
+- Fixed **missing iframe refs** in the first snapshot after connecting to a page with an already loaded out-of-process iframe.
+
+### Contributors
+
+- @seven332
+
+<!-- release:end -->
+
+## 0.39.4-vm0.1
 
 ### Bug Fixes
 
@@ -17,8 +33,6 @@
 
 - @e7h4n
 - @seven332
-
-<!-- release:end -->
 
 ## 0.39.4
 

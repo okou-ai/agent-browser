@@ -934,8 +934,13 @@ impl DaemonState {
 
     fn subscribe_to_browser_events(&mut self) {
         self.downloads.clear();
-        if let Some(ref browser) = self.browser {
-            self.event_rx = Some(browser.client.subscribe());
+        if let Some(browser) = self.browser.as_mut() {
+            self.event_rx = Some(
+                browser
+                    .initial_events
+                    .take()
+                    .unwrap_or_else(|| browser.client.subscribe()),
+            );
         }
     }
 
@@ -2737,6 +2742,7 @@ fn skip_launch_action(action: &str) -> bool {
         "" | "launch"
             | "close"
             | "read"
+            | "getref"
             | "har_stop"
             | "credentials_set"
             | "credentials_get"
@@ -3060,6 +3066,18 @@ pub async fn execute_command(cmd: &Value, state: &mut DaemonState) -> Value {
                 }
             }
         }
+    }
+
+    // An exact lookup can only inspect the current browser. Do not restore or
+    // launch a page, repair a tab, or append page context to the identity.
+    if action == "getref" {
+        return match super::exact_ref::lookup(state, cmd).await {
+            Some(identity) => success_response(&id, identity),
+            None => error_response(
+                &id,
+                "Snapshot ref is stale or unavailable. Run snapshot again.",
+            ),
+        };
     }
 
     let restore_transition_closed_browser = match async {

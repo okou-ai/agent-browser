@@ -2879,7 +2879,7 @@ fn parse_diff(rest: &[&str], id: &str) -> Result<Value, ParseError> {
 
 fn parse_get(rest: &[&str], id: &str) -> Result<Value, ParseError> {
     const VALID: &[&str] = &[
-        "text", "html", "value", "attr", "url", "title", "count", "box", "styles", "cdp-url",
+        "text", "html", "value", "attr", "url", "title", "count", "box", "styles", "cdp-url", "ref",
     ];
 
     match rest.first().copied() {
@@ -2916,6 +2916,15 @@ fn parse_get(rest: &[&str], id: &str) -> Result<Value, ParseError> {
             Ok(json!({ "id": id, "action": "getattribute", "selector": sel, "attribute": attr }))
         }
         Some("url") => Ok(json!({ "id": id, "action": "url" })),
+        Some("ref") => match rest {
+            [_, token] if crate::validation::snapshot_ref_id(token).is_some() => {
+                Ok(json!({ "id": id, "action": "getref", "ref": token }))
+            }
+            _ => Err(ParseError::InvalidValue {
+                message: "Expected one snapshot ref such as @e1".to_string(),
+                usage: "get ref @eN",
+            }),
+        },
         Some("cdp-url") => Ok(json!({ "id": id, "action": "cdp_url" })),
         Some("title") => Ok(json!({ "id": id, "action": "title" })),
         Some("count") => {
@@ -2945,7 +2954,7 @@ fn parse_get(rest: &[&str], id: &str) -> Result<Value, ParseError> {
         }),
         None => Err(ParseError::MissingArguments {
             context: "get".to_string(),
-            usage: "get <text|html|value|attr|url|title|count|box|styles|cdp-url> [args...]",
+            usage: "get <text|html|value|attr|url|title|count|box|styles|cdp-url|ref> [args...]",
         }),
     }
 }
@@ -6570,6 +6579,18 @@ mod tests {
     fn test_get_cdp_url() {
         let cmd = parse_command(&args("get cdp-url"), &default_flags()).unwrap();
         assert_eq!(cmd["action"], "cdp_url");
+    }
+
+    #[test]
+    fn get_ref_requires_one_snapshot_token() {
+        let cmd = parse_command(&args("get ref @e12"), &default_flags()).unwrap();
+        assert_eq!(cmd["action"], "getref");
+        assert_eq!(cmd["ref"], "@e12");
+        for arg in ["", "input", "e1", "@e", "@e0", "@e1x", "@e1 @e2"] {
+            let err =
+                parse_command(&args(&format!("get ref {arg}")), &default_flags()).unwrap_err();
+            assert!(matches!(err, ParseError::InvalidValue { .. }));
+        }
     }
 
     // === Batch Tests ===

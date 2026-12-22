@@ -191,6 +191,19 @@ impl RefMap {
         }
     }
 
+    /// Only the session observed at snapshot time can attest to this loader.
+    pub(super) fn document_loader(
+        &self,
+        page_session: &str,
+        frame: Option<&str>,
+        session: &str,
+    ) -> Option<&str> {
+        let document = self
+            .documents
+            .get(&(page_session.to_owned(), frame.map(str::to_owned)))?;
+        (document.session == session).then_some(&document.loader)
+    }
+
     pub fn durable_ref(
         &self,
         page_session: &str,
@@ -861,7 +874,7 @@ pub(super) fn resolve_ax_session<'a>(
 /// Resolve the effective CDP session for an element's frame.
 /// If the element's frame_id has a dedicated cross-origin iframe session, return it.
 /// Otherwise, return the parent session.
-fn resolve_frame_session<'a>(
+pub(super) fn resolve_frame_session<'a>(
     frame_id: Option<&str>,
     session_id: &'a str,
     iframe_sessions: &'a HashMap<String, String>,

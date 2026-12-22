@@ -470,6 +470,8 @@ pub struct BrowserManager {
     /// strike on the same target replaces it; a working command clears it,
     /// so a long but finite script does not cost the tab.
     wedge_suspect: Option<String>,
+    /// Retain child target notifications emitted while enabling auto-attach.
+    pub(super) initial_events: Option<broadcast::Receiver<CdpEvent>>,
     /// Whether the daemon-spawned browser actually runs headless after
     /// launch rules such as extension-forced headed mode. Meaningless for
     /// attached browsers (browser_process is None).
@@ -676,6 +678,7 @@ impl BrowserManager {
                 bound_target_id: None,
                 bound_target_gone: None,
                 wedge_suspect: None,
+                initial_events: None,
                 headless,
             };
             if let Err(error) = manager.discover_and_attach_targets().await {
@@ -782,6 +785,7 @@ impl BrowserManager {
             bound_target_id: None,
             bound_target_gone: None,
             wedge_suspect: None,
+            initial_events: None,
             headless: true,
         };
 
@@ -873,7 +877,6 @@ impl BrowserManager {
             });
             self.active_page_index = 0;
             self.bind_active_target();
-            self.enable_domains(&attach_result.session_id).await?;
         } else {
             for target in &page_targets {
                 let attach_result: AttachToTargetResult = self
@@ -924,11 +927,13 @@ impl BrowserManager {
                 }
             };
             self.active_page_index = active;
-            let session_id = self.pages[active].session_id.clone();
-            self.enable_domains(&session_id).await?;
         }
 
-        Ok(())
+        // Chrome reports already loaded OOPIFs during Target.setAutoAttach.
+        // The daemon takes this receiver once the manager is ready.
+        self.initial_events = Some(self.client.subscribe());
+        self.enable_domains(&self.pages[self.active_page_index].session_id)
+            .await
     }
 
     /// Revive the active tab if the browser discarded it (Memory Saver), then
@@ -2642,6 +2647,7 @@ async fn initialize_lightpanda_manager(
             bound_target_id: None,
             bound_target_gone: None,
             wedge_suspect: None,
+            initial_events: None,
             headless: true,
         };
 
@@ -2752,6 +2758,7 @@ async fn initialize_obscura_manager(
             bound_target_id: None,
             bound_target_gone: None,
             wedge_suspect: None,
+            initial_events: None,
             headless: true,
         };
 
@@ -3635,6 +3642,7 @@ mod tests {
             bound_target_id: None,
             bound_target_gone: None,
             wedge_suspect: None,
+            initial_events: None,
             headless: true,
         }
     }
@@ -3696,6 +3704,7 @@ mod tests {
             bound_target_id: None,
             bound_target_gone: None,
             wedge_suspect: None,
+            initial_events: None,
             headless: true,
         };
         manager.close().await.unwrap();

@@ -78,6 +78,8 @@ agent-browser fill @e11 "password123"
 agent-browser click @e12
 ```
 
+Use `agent-browser --session shop get ref @e3 --json` to check an exact ref from a snapshot in the same Chromium session. The response includes `pageTargetId`, `pageLoaderId` and `backendNodeId`. A direct child adds `childFrame.frameId` and `childFrame.loaderId`. This lookup leaves focus and field values alone. If it fails, take a fresh snapshot and verify the intended field again. A matching label alone cannot establish identity.
+
 ## Ref Lifecycle
 
 Same-document updates preserve refs for surviving DOM elements. Replaced elements and page or iframe document replacements invalidate the corresponding refs. Invalidated IDs are never recycled within the browser session. JSON snapshot responses list refs that disappeared in `removedRefs`. Virtual accessibility nodes have snapshot-local refs.

@@ -326,6 +326,39 @@ pub async fn take_snapshot(
     frame_id: Option<&str>,
     iframe_sessions: &HashMap<String, String>,
 ) -> Result<String, String> {
+    // Even a frame-scoped snapshot needs the original top document. Share the
+    // page tree with in-process children, whose loaders belong to this session.
+    let page_tree = client
+        .send_command_no_params("Page.getFrameTree", Some(session_id))
+        .await
+        .unwrap_or(Value::Null);
+    ref_map.observe_document(
+        session_id,
+        None,
+        session_id,
+        frame_loader(&page_tree["frameTree"], None),
+    );
+    take_frame_snapshot(
+        client,
+        session_id,
+        options,
+        ref_map,
+        frame_id,
+        iframe_sessions,
+        &page_tree["frameTree"],
+    )
+    .await
+}
+
+async fn take_frame_snapshot(
+    client: &CdpClient,
+    session_id: &str,
+    options: &SnapshotOptions,
+    ref_map: &mut RefMap,
+    frame_id: Option<&str>,
+    iframe_sessions: &HashMap<String, String>,
+    page_tree: &Value,
+) -> Result<String, String> {
     client
         .send_command_no_params("DOM.enable", Some(session_id))
         .await?;
@@ -408,15 +441,22 @@ pub async fn take_snapshot(
         resolve_ax_session(frame_id, session_id, iframe_sessions);
     // Same-origin children share a CDP session but have separate loaders;
     // out-of-process children also have their own effective session identity.
-    let frame_tree = client
-        .send_command_no_params("Page.getFrameTree", Some(effective_session_id))
-        .await
-        .ok();
-    let loader = frame_tree
-        .as_ref()
-        .and_then(|tree| frame_loader(&tree["frameTree"], frame_id));
-    let document_is_known =
-        ref_map.observe_document(session_id, frame_id, effective_session_id, loader);
+    let remote_tree;
+    let frame_tree = if effective_session_id == session_id {
+        page_tree
+    } else {
+        remote_tree = client
+            .send_command_no_params("Page.getFrameTree", Some(effective_session_id))
+            .await
+            .unwrap_or(Value::Null);
+        &remote_tree["frameTree"]
+    };
+    let loader = frame_loader(frame_tree, frame_id);
+    let document_is_known = if frame_id.is_some() {
+        ref_map.observe_document(session_id, frame_id, effective_session_id, loader)
+    } else {
+        loader.is_some()
+    };
     // Ensure domains are enabled on the iframe session (defensive fallback
     // in case the attach-time enable in execute_command was missed).
     if effective_session_id != session_id {
@@ -656,13 +696,14 @@ pub async fn take_snapshot(
             if let Ok(child_fid) = resolve_iframe_frame_id(client, session_id, bid).await {
                 // Snapshot the child frame; errors are silently ignored
                 // (e.g. cross-origin iframes)
-                if let Ok(child_text) = Box::pin(take_snapshot(
+                if let Ok(child_text) = Box::pin(take_frame_snapshot(
                     client,
                     session_id,
                     options,
                     ref_map,
                     Some(&child_fid),
                     iframe_sessions,
+                    page_tree,
                 ))
                 .await
                 {
@@ -724,7 +765,7 @@ pub async fn take_snapshot(
     Ok(trimmed)
 }
 
-/// Resolve the child frame ID for an iframe element given its backendNodeId.
+/// Find a document loader in the effective CDP session's frame tree.
 fn frame_loader<'a>(tree: &'a Value, frame_id: Option<&str>) -> Option<&'a str> {
     let frame = &tree["frame"];
     if frame_id.is_none() || frame["id"].as_str() == frame_id {

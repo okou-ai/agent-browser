@@ -1111,6 +1111,7 @@ const READ_ONLY_ACTIONS: &[&str] = &[
     "title",
     "snapshot",
     "gettext",
+    "getref",
     "getattribute",
     "isvisible",
     "isenabled",

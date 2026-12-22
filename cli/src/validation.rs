@@ -1,3 +1,11 @@
+/// Exact lookups only accept the canonical @eN token shown in snapshots.
+pub fn snapshot_ref_id(token: &str) -> Option<&str> {
+    let id = token.strip_prefix('@')?;
+    let digits = id.strip_prefix('e')?;
+    (!digits.is_empty() && !digits.starts_with('0') && digits.bytes().all(|b| b.is_ascii_digit()))
+        .then_some(id)
+}
+
 /// Check if a session name is valid (alphanumeric, hyphens, and underscores only)
 pub fn is_valid_session_name(name: &str) -> bool {
     !name.is_empty()

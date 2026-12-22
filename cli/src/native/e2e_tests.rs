@@ -1794,6 +1794,154 @@ async fn e2e_snapshot_refs_invalidate_iframe_navigation() {
     assert_success(&execute_command(&json!({"action": "close"}), &mut state).await);
 }
 
+async fn get_ref(state: &mut DaemonState, id: &str) -> Value {
+    execute_command(&json!({"action":"getref","ref":format!("@{id}")}), state).await
+}
+
+async fn assert_stale_ref(state: &mut DaemonState, id: &str) {
+    let result = get_ref(state, id).await;
+    assert_eq!(
+        result,
+        json!({"id":"","success":false,"error":"Snapshot ref is stale or unavailable. Run snapshot again."})
+    );
+}
+
+async fn assert_frame_identities(state: &mut DaemonState) {
+    let snapshot = execute_command(&json!({"action":"snapshot","interactive":true}), state).await;
+    assert_success(&snapshot);
+    let refs = ref_recovery_refs(
+        get_data(&snapshot)["snapshot"].as_str().unwrap(),
+        "Identical",
+    );
+    assert_eq!(refs.len(), 4, "{snapshot}");
+    let mut children = std::collections::HashSet::new();
+    for (index, id) in refs.iter().enumerate() {
+        let result = get_ref(state, id).await;
+        assert_success(&result);
+        let browser = state.browser.as_ref().unwrap();
+        let page = browser.active_session_id().unwrap();
+        let entry = state.ref_map.get(id).unwrap();
+        let mut expected = json!({
+            "pageTargetId":browser.active_target_id().unwrap(),
+            "pageLoaderId":state.ref_map.document_loader(page, None, page).unwrap(),
+            "backendNodeId":entry.backend_node_id.unwrap()
+        });
+        if index != 0 {
+            let frame = entry.frame_id.as_deref().unwrap();
+            assert!(children.insert(frame.to_owned()));
+            let remote = state.iframe_sessions.get(frame);
+            assert_eq!(remote.is_some(), index == 3);
+            let session = remote.map(String::as_str).unwrap_or(page);
+            let loader = state
+                .ref_map
+                .document_loader(page, Some(frame), session)
+                .unwrap();
+            expected["childFrame"] = json!({"frameId":frame,"loaderId":loader});
+        }
+        assert_eq!(result, json!({"id":"","success":true,"data":expected}));
+    }
+    assert_evaluate(
+        state,
+        "untouched",
+        "document.activeElement === document.body && !window.touched",
+        json!(true),
+    )
+    .await;
+}
+
+#[tokio::test]
+#[ignore]
+async fn e2e_get_ref_invalidates_changed_documents_only() {
+    let mut browser = DaemonState::new();
+    let state = &mut browser;
+    let (port, server) = start_a11y_frame_server().await;
+    assert_success(
+        &execute_command(
+            &json!({"action":"navigate","url":format!("http://localhost:{port}/ref-page?{port}")}),
+            state,
+        )
+        .await,
+    );
+    let snapshot = execute_command(&json!({"action":"snapshot","interactive":true}), state).await;
+    let refs = ref_recovery_refs(
+        get_data(&snapshot)["snapshot"].as_str().unwrap(),
+        "Identical",
+    );
+    assert_eq!(refs.len(), 4);
+    ref_recovery_eval(state, "new Promise(done => { const f=document.querySelector('iframe'); f.onload=()=>done(true); f.src=f.src; })").await;
+    assert_stale_ref(state, &refs[1]).await;
+    ref_recovery_eval(
+        state,
+        "document.querySelector('[title=Remote]').remove(); true",
+    )
+    .await;
+    assert_stale_ref(state, &refs[3]).await;
+    assert_success(&get_ref(state, &refs[2]).await);
+    assert_success(&execute_command(&json!({"action":"tab_new"}), state).await);
+    assert_stale_ref(state, &refs[0]).await;
+    assert_success(&execute_command(&json!({"action":"close"}), state).await);
+    server.abort();
+}
+
+#[tokio::test]
+#[ignore]
+async fn e2e_get_ref_frames_before_and_after_attach() {
+    let (guard, _dir) = binding_test_env();
+    let (mut host, ws_url) = launch_binding_host(&guard).await;
+    let (port, server) = start_a11y_frame_server().await;
+    let (other_port, other_server) = start_a11y_frame_server().await;
+    let url = format!("http://localhost:{port}/ref-page?{other_port}");
+    assert_success(&execute_command(&json!({"action":"navigate", "url":url}), &mut host).await);
+
+    guard.set("AGENT_BROWSER_SESSION", "attached-refs");
+    let mut attached = DaemonState::new();
+    assert_success(
+        &execute_command(&json!({"action":"launch","cdpUrl":ws_url}), &mut attached).await,
+    );
+    for state in [&mut host, &mut attached] {
+        assert_frame_identities(state).await;
+    }
+    assert_success(&execute_command(&json!({"action":"close"}), &mut attached).await);
+    assert_success(&execute_command(&json!({"action":"close"}), &mut host).await);
+    server.abort();
+    other_server.abort();
+}
+
+#[tokio::test]
+#[ignore]
+async fn e2e_get_ref_rejects_replacement_in_frame_scoped_snapshot() {
+    let mut state = DaemonState::new();
+    assert_stale_ref(&mut state, "e99").await;
+    assert!(state.browser.is_none());
+    let (port, server) = start_a11y_frame_server().await;
+    for cmd in [
+        json!({"action":"launch","headless":true}),
+        json!({"action":"navigate","url":format!("http://localhost:{port}/ref-page?{port}")}),
+        json!({"action":"frame","name":"same"}),
+    ] {
+        assert_success(&execute_command(&cmd, &mut state).await);
+    }
+    let snapshot =
+        execute_command(&json!({"action":"snapshot","interactive":true}), &mut state).await;
+    let refs = ref_recovery_refs(
+        get_data(&snapshot)["snapshot"].as_str().unwrap(),
+        "Identical",
+    );
+    assert_eq!(refs.len(), 1);
+    let id = &refs[0];
+    let result = get_ref(&mut state, id).await;
+    assert_success(&result);
+    assert_eq!(
+        result["data"]["childFrame"]["frameId"],
+        state.active_frame_id.as_deref().unwrap()
+    );
+    assert_success(&execute_command(&json!({"action":"mainframe"}), &mut state).await);
+    ref_recovery_eval(&mut state, "const el = frames[0].document.querySelector('input'); el.replaceWith(el.cloneNode()); true").await;
+    assert_stale_ref(&mut state, id).await;
+    assert_success(&execute_command(&json!({"action":"close"}), &mut state).await);
+    server.abort();
+}
+
 // ---------------------------------------------------------------------------
 // Screenshot
 // ---------------------------------------------------------------------------
@@ -12453,6 +12601,13 @@ async fn e2e_vitals_reports_metrics() {
 }
 
 async fn start_a11y_frame_server() -> (u16, tokio::task::JoinHandle<()>) {
+    const FIELD: &str = r#"<form><input aria-label="Identical" type="tel" value="private-fixture"></form>
+        <script>
+          if (top === window) addEventListener("message", () => window.touched = true);
+          const report = () => top.postMessage("touched", "*");
+          for (const event of ["focusin","click","input","change","submit"]) addEventListener(event, report);
+          new MutationObserver(report).observe(document.querySelector("form"), {attributes:true, childList:true, subtree:true});
+        </script>"#;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
 
@@ -12472,6 +12627,16 @@ async fn start_a11y_frame_server() -> (u16, tokio::task::JoinHandle<()>) {
                     .unwrap_or("/");
 
                 let (status, content_type, body) = match path {
+                    path if path.starts_with("/ref-page?") => {
+                        let second_port = path.split_once('?').unwrap().1.parse::<u16>().unwrap();
+                        ("200 OK", "text/html", format!(
+                            r#"<!doctype html>{FIELD}
+                            <iframe name="same" title="Same" src="/ref-field"></iframe>
+                            <iframe title="Cross" src="http://localhost:{second_port}/ref-field"></iframe>
+                            <iframe title="Remote" src="http://127.0.0.1:{port}/ref-field"></iframe>"#
+                        ))
+                    }
+                    "/ref-field" => ("200 OK", "text/html", FIELD.to_string()),
                     "/top" => (
                         "200 OK",
                         "text/html",

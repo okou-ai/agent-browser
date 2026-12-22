@@ -125,6 +125,7 @@ agent-browser read https://docs.example.com/guide --filter auth  # one matching 
 agent-browser read https://docs.example.com/guide --outline  # compact page headings
 agent-browser read https://docs.example.com --llms index --filter auth  # compact llms.txt discovery
 agent-browser get text @e1                # visible text of an element
+agent-browser get ref @e1 --json          # exact node and document IDs without focus
 agent-browser get html @e1                # innerHTML
 agent-browser get attr @e1 href           # any attribute
 agent-browser get value @e1               # input value

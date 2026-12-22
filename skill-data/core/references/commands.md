@@ -90,6 +90,7 @@ Clicks fail before dispatch when another element covers the target's click point
 
 ```bash
 agent-browser get text @e1        # Get element text
+agent-browser get ref @e1 --json  # Verify the original Chromium snapshot node without focus
 agent-browser get html @e1        # Get innerHTML
 agent-browser get value @e1       # Get input value
 agent-browser get attr @e1 href   # Get attribute

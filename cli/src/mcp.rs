@@ -67,6 +67,7 @@ const TOOL_GET_STYLES: &str = "agent_browser_get_styles";
 const TOOL_GET_URL: &str = "agent_browser_get_url";
 const TOOL_GET_TITLE: &str = "agent_browser_get_title";
 const TOOL_GET_CDP_URL: &str = "agent_browser_get_cdp_url";
+const TOOL_GET_REF: &str = "agent_browser_get_ref";
 const TOOL_IS_VISIBLE: &str = "agent_browser_is_visible";
 const TOOL_IS_ENABLED: &str = "agent_browser_is_enabled";
 const TOOL_IS_CHECKED: &str = "agent_browser_is_checked";
@@ -951,6 +952,7 @@ fn tools() -> Vec<Value> {
         tool(TOOL_GET_URL, "Get URL", "Get the current page URL.", json!({}), &[]),
         tool(TOOL_GET_TITLE, "Get title", "Get the current page title.", json!({}), &[]),
         tool(TOOL_GET_CDP_URL, "Get CDP URL", "Get the current browser CDP URL.", json!({}), &[]),
+        tool(TOOL_GET_REF, "Get exact ref", "Get the original snapshot node and document IDs without focusing or selecting a replacement.", json!({ "ref": { "type": "string", "pattern": "^@e[1-9][0-9]*$" } }), &["ref"]),
         tool(
             TOOL_EVAL,
             "Evaluate JavaScript",
@@ -2109,6 +2111,7 @@ fn is_read_only_tool(name: &str) -> bool {
             | TOOL_GET_URL
             | TOOL_GET_TITLE
             | TOOL_GET_CDP_URL
+            | TOOL_GET_REF
             | TOOL_IS_VISIBLE
             | TOOL_IS_ENABLED
             | TOOL_IS_CHECKED
@@ -2300,6 +2303,7 @@ fn call_tool(params: Option<&Value>, config: &McpConfig) -> Result<Value, Protoc
         TOOL_SCREENSHOT => call_screenshot(arguments),
         TOOL_PDF => call_one_string(arguments, "pdf", "path"),
         TOOL_GET_TEXT => call_get_selector(arguments, "text"),
+        TOOL_GET_REF => call_cli_tool(arguments, get_ref_args(arguments)?, None),
         TOOL_GET_HTML => call_get_selector(arguments, "html"),
         TOOL_GET_VALUE => call_get_selector(arguments, "value"),
         TOOL_GET_ATTR => call_get_attr(arguments),
@@ -2928,6 +2932,16 @@ fn screenshot_command_args(arguments: &Value) -> Result<Vec<String>, ProtocolErr
         args.push(threshold);
     }
     Ok(args)
+}
+
+fn get_ref_args(arguments: &Value) -> Result<Vec<String>, ProtocolError> {
+    let token = required_string(arguments, "ref")?;
+    if crate::validation::snapshot_ref_id(&token).is_none() {
+        return Err(ProtocolError::invalid_params(
+            "Expected a snapshot ref such as @e1",
+        ));
+    }
+    Ok(vec!["get".to_string(), "ref".to_string(), token])
 }
 
 fn call_get_selector(arguments: &Value, what: &str) -> Result<Value, ProtocolError> {
@@ -4415,6 +4429,19 @@ mod tests {
     }
 
     #[test]
+    fn get_ref_delegates_to_cli() {
+        let arguments = json!({"ref":"@e42"});
+        let args =
+            cli_tool_args(&arguments, get_ref_args(&arguments).unwrap(), Some("one")).unwrap();
+        let flags = crate::flags::parse_flags(&args);
+        let cmd = crate::commands::parse_command(&crate::flags::clean_args(&args), &flags).unwrap();
+        assert_eq!(cmd["action"], "getref");
+        assert_eq!(cmd["ref"], "@e42");
+        assert!(is_read_only_tool(TOOL_GET_REF));
+        assert!(get_ref_args(&json!({"ref":"--help"})).is_err());
+    }
+
+    #[test]
     fn tools_list_contains_typed_tools() {
         let tools = tools();
         let names: Vec<&str> = tools.iter().filter_map(|t| t["name"].as_str()).collect();
@@ -4425,6 +4452,7 @@ mod tests {
         assert!(names.contains(&TOOL_CLICK));
         assert!(names.contains(&TOOL_SCREENSHOT));
         assert!(names.contains(&TOOL_GET_CDP_URL));
+        assert!(names.contains(&TOOL_GET_REF));
         assert!(names.contains(&TOOL_NETWORK_HAR_START));
         assert!(names.contains(&TOOL_REACT_SUSPENSE));
         assert!(names.contains(&TOOL_SKILLS_GET));

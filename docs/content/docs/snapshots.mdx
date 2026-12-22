@@ -54,6 +54,17 @@ agent-browser fill @e3 "a@b.com"  # Fill the email input
 agent-browser get text @e1        # Get heading text
 ```
 
+### Exact node identity
+
+Use `get ref` with a current snapshot ref in the same Chromium session. It checks the original document and connected node without focusing it, changing the DOM or looking for a replacement by name. The MCP equivalent is `agent_browser_get_ref` with `--tools all`.
+
+```bash
+agent-browser --session shop snapshot -i
+agent-browser --session shop get ref @e3 --json
+```
+
+The response's `data` contains `pageTargetId`, `pageLoaderId` and `backendNodeId`. Refs inside a direct iframe also include `childFrame.frameId` and `childFrame.loaderId`, even when Chrome runs the frame in a separate process. A missing binding, navigation or replacement makes the lookup fail. Take a fresh snapshot and verify the field before proceeding. The page can still change after the check.
+
 ## Ref lifecycle
 
 Surviving DOM elements retain their refs across snapshots and same-document updates. Replacing an element or navigating its page or iframe invalidates its refs without recycling IDs. Virtual accessibility nodes have snapshot-local refs. Re-snapshot after interactions to observe changes, and always after navigation:

@@ -65,6 +65,7 @@ const DOCUMENTED_ACTIONS: &[&str] = &[
     "uncheck",
     "wait",
     "gettext",
+    "getref",
     "getattribute",
     "isvisible",
     "isenabled",
@@ -216,6 +217,9 @@ fn minimal_command(action: &str, id: &str) -> Value {
         | "setvalue" | "count" | "find" | "nth" | "getbytext" | "getbylabel"
         | "getbyplaceholder" | "getbyalttext" | "getbytitle" | "getbytestid" => {
             obj.insert("selector".to_string(), json!("body"));
+        }
+        "getref" => {
+            obj.insert("ref".to_string(), json!("@e1"));
         }
         "getbyrole" => {
             obj.insert("role".to_string(), json!("button"));

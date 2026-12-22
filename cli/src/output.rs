@@ -648,6 +648,10 @@ fn print_primary_response(resp: &Response, action: Option<&str>, opts: &OutputOp
             println!("{}", url);
             return;
         }
+        if action == Some("getref") {
+            println!("{data}");
+            return;
+        }
         if let Some(cdp_url) = data.get("cdpUrl").and_then(|v| v.as_str()) {
             println!("{}", cdp_url);
             return;
@@ -2363,6 +2367,7 @@ Subcommands:
   box <selector>             Get bounding box (x, y, width, height)
   styles <selector>          Get computed styles of elements
   cdp-url                    Get Chrome DevTools Protocol WebSocket URL
+  ref @eN                    Get exact snapshot node and document IDs without focusing
 
 Global Options:
   --json               Output as JSON
@@ -2370,6 +2375,7 @@ Global Options:
 
 Examples:
   agent-browser get text @e1
+  agent-browser get ref @e1 --json
   agent-browser get html "#content"
   agent-browser get value "#email-input"
   agent-browser get attr "#link" href
@@ -3872,7 +3878,7 @@ Navigation:
   reload                     Reload page
 
 Get Info:  agent-browser get <what> [selector]
-  text, html, value, attr <name>, title, url, count, box, styles, cdp-url
+  text, html, value, attr <name>, title, url, count, box, styles, cdp-url, ref @eN
 
 Check State:  agent-browser is <what> <selector>
   visible, enabled, checked
